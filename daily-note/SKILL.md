@@ -89,17 +89,20 @@ For each category that has commits or sessions today, draft a narrative summary.
 
 **Writing the summary:**
 - Be specific about what was accomplished. "Worked on caching" is bad. "Switched dist assets to content-hashed filenames and wired immutable cache headers into both the aiohttp and FastAPI servers" is good. The diff stats tell you exactly what files changed — use that to be precise.
-- 1-4 sentences per category. More is fine if the day was substantial.
+- When a category has multiple disparate items (different branches, unrelated tasks), use bullet points rather than a paragraph. A single coherent arc can be a paragraph; a grab-bag of activities should be a bulleted list.
+- 1-4 sentences or bullets per category. More is fine if the day was substantial.
 - Match the user's voice — look at existing daily note entries for tone. They tend toward casual, technical, and direct. They write for their future self, not an audience.
 - Don't include commit hashes, branch names, or raw commit messages.
 
-**Including Claude Code session links:**
-- After the narrative summary for a category, list notable sessions. Format each as:
+**Including Claude Code sessions:**
+- Under each `## [[Project]]` section, add a `#### Claude Code` subheading for session links.
+- List notable sessions as:
   ```
-  Session description — `claude -r SHORT_ID`
+  Session description (N msgs) — `claude -r SHORT_ID`
   ```
   where SHORT_ID is the first 8 characters of the session UUID. `claude -r` does fuzzy matching so the full ID isn't needed.
 - Only include sessions that are genuinely interesting — skip trivial ones (short troubleshooting, config checks). Use judgment: a 57-message session about game development is worth linking; a 5-message MCP config check probably isn't.
+- If a category has no notable sessions, omit the subheading entirely.
 
 Present each summary to the user for approval. They may want to expand, condense, reword, or add context that isn't in the commits. This is a conversation, not a report generator. STOP and wait for the user's response before proceeding to the next step.
 
