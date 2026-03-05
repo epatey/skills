@@ -35,36 +35,84 @@ def get_user_email(repo: Path) -> str | None:
         return None
 
 
-def get_commits(repo: Path, since: str, until: str, author_email: str) -> list[dict]:
-    """Get commits from a repo for a single day."""
+def get_default_branch(repo: Path) -> str | None:
+    """Find the default branch (main or master)."""
+    for name in ("main", "master"):
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", name],
+            cwd=repo, capture_output=True, text=True, timeout=5
+        )
+        if result.returncode == 0:
+            return name
+    return None
+
+
+def get_local_branches(repo: Path) -> list[str]:
+    """Return local branch names."""
     try:
         result = subprocess.run(
-            [
-                "git", "log",
-                f"--since={since}",
-                f"--until={until}",
-                f"--author={author_email}",
-                "--all",
-                "--format=%H|||%s|||%ai|||%D",
-            ],
-            cwd=repo, capture_output=True, text=True, timeout=10
+            ["git", "branch", "--format=%(refname:short)"],
+            cwd=repo, capture_output=True, text=True, timeout=5
         )
         if result.returncode != 0 or not result.stdout.strip():
             return []
-
-        commits = []
-        for line in result.stdout.strip().split("\n"):
-            parts = line.split("|||")
-            if len(parts) >= 3:
-                commits.append({
-                    "hash": parts[0],
-                    "message": parts[1],
-                    "date": parts[2],
-                    "refs": parts[3] if len(parts) > 3 else "",
-                })
-        return commits
+        return [b.strip() for b in result.stdout.strip().split("\n") if b.strip()]
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return []
+
+
+def get_commits(repo: Path, since: str, until: str, author_email: str) -> list[dict]:
+    """Get the user's commits from feature branches (merge-base..branch) for a single day."""
+    default_branch = get_default_branch(repo)
+    branches = get_local_branches(repo)
+
+    all_commits = []
+    seen_hashes: set[str] = set()
+
+    for branch in branches:
+        is_default = branch == default_branch
+
+        if is_default:
+            # On the default branch, only get direct commits (not merged-in work)
+            log_range = [default_branch, "--first-parent"]
+        elif default_branch:
+            # Feature branch: only commits between merge-base and tip
+            log_range = [f"{default_branch}..{branch}"]
+        else:
+            # No default branch found — just scan the branch directly
+            log_range = [branch]
+
+        try:
+            result = subprocess.run(
+                [
+                    "git", "log",
+                    *log_range,
+                    f"--since={since}",
+                    f"--until={until}",
+                    f"--author={author_email}",
+                    "--format=%H|||%s|||%ai|||%D",
+                ],
+                cwd=repo, capture_output=True, text=True, timeout=10
+            )
+            if result.returncode != 0 or not result.stdout.strip():
+                continue
+
+            for line in result.stdout.strip().split("\n"):
+                parts = line.split("|||")
+                if len(parts) >= 3 and parts[0] not in seen_hashes:
+                    seen_hashes.add(parts[0])
+                    all_commits.append({
+                        "hash": parts[0],
+                        "message": parts[1],
+                        "date": parts[2],
+                        "refs": parts[3] if len(parts) > 3 else "",
+                        "branch": branch,
+                        "branch_type": "main" if is_default else "feature",
+                    })
+        except (subprocess.TimeoutExpired, FileNotFoundError):
+            continue
+
+    return all_commits
 
 
 def get_diff_stats(repo: Path, commit_hash: str) -> dict:
@@ -109,6 +157,29 @@ def detect_monorepo_paths(repo: Path, commits: list[dict]) -> list[str]:
     return sorted(paths)
 
 
+def find_submodules(repo: Path) -> list[tuple[str, Path]]:
+    """Return (submodule_name, submodule_path) for each submodule in a repo."""
+    try:
+        result = subprocess.run(
+            ["git", "submodule", "status"],
+            cwd=repo, capture_output=True, text=True, timeout=10
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            return []
+        submodules = []
+        for line in result.stdout.strip().split("\n"):
+            # Format: " <hash> <path> (<ref>)" or "-<hash> <path>" (uninitialized)
+            parts = line.strip().lstrip("-+").split()
+            if len(parts) >= 2:
+                sub_path = repo / parts[1]
+                sub_name = Path(parts[1]).name
+                if sub_path.is_dir():
+                    submodules.append((sub_name, sub_path))
+        return submodules
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return []
+
+
 def main():
     parser = argparse.ArgumentParser(description="Scan git repos for today's commits")
     parser.add_argument("--base-dir", default=str(Path.home() / "code"),
@@ -139,29 +210,44 @@ def main():
     scan_date = date.fromisoformat(args.date)
     next_day = str(scan_date + timedelta(days=1))
 
-    results = []
+    # Collect all (name, path) pairs: top-level repos + their submodules
+    scan_targets: list[tuple[str, Path]] = [(r.name, r) for r in repos]
     for repo in repos:
-        commits = get_commits(repo, args.date, next_day, author_email)
+        for sub_name, sub_path in find_submodules(repo):
+            scan_targets.append((sub_name, sub_path))
+
+    # Deduplicate commits across repos/submodules by hash
+    seen_hashes: set[str] = set()
+    results = []
+
+    for repo_name, repo_path in scan_targets:
+        commits = get_commits(repo_path, args.date, next_day, author_email)
         if not commits:
             continue
 
+        # Skip commits already seen from another mount of the same repo
+        unique_commits = [c for c in commits if c["hash"] not in seen_hashes]
+        seen_hashes.update(c["hash"] for c in unique_commits)
+        if not unique_commits:
+            continue
+
         repo_info = {
-            "repo": repo.name,
-            "repo_path": str(repo),
-            "commits": commits,
-            "top_level_dirs": detect_monorepo_paths(repo, commits),
+            "repo": repo_name,
+            "repo_path": str(repo_path),
+            "commits": unique_commits,
+            "top_level_dirs": detect_monorepo_paths(repo_path, unique_commits),
         }
 
         if args.include_diffs:
-            for commit in commits:
-                commit["diff_summary"] = get_diff_summary(repo, commit["hash"])
+            for commit in unique_commits:
+                commit["diff_summary"] = get_diff_summary(repo_path, commit["hash"])
 
         results.append(repo_info)
 
     output = {
         "scan_date": args.date,
         "author_email": author_email,
-        "repos_scanned": len(repos),
+        "repos_scanned": len(scan_targets),
         "repos_with_commits": len(results),
         "results": results,
     }
