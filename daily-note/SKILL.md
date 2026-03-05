@@ -1,12 +1,12 @@
 ---
 name: daily-note
-description: Populate today's Obsidian daily note with a synthesized summary of the day's work. Scans git commits, categorizes by project, and prompts for non-git noteworthy items.
+description: Populate today's Obsidian daily note with a synthesized summary of the day's work. Scans git commits and Claude Code conversations, categorizes by project, and prompts for non-git noteworthy items.
 disable-model-invocation: true
 ---
 
 # Daily Note
 
-End-of-day ritual that populates the user's Obsidian daily note with a synthesized summary of what they did. Git commits are the primary data source, but the note should also capture non-code noteworthy items.
+End-of-day ritual that populates the user's Obsidian daily note with a synthesized summary of what they did. Git commits and Claude Code conversations are the primary data sources, but the note should also capture non-code noteworthy items.
 
 ## Vault Info
 
@@ -50,40 +50,56 @@ If config.json doesn't exist yet, the skill will build it interactively during t
 
 If the user says "dry run" (or similar), run steps 1-4 as normal but skip step 5 — show the final note preview but don't write it. This lets the user see exactly what would be produced without touching the vault. Also skip writing config.json changes in dry-run mode.
 
-### 1. Scan for commits
+### 1. Scan for activity
 
-Run the scanner to find today's git activity:
+Run both scanners to find today's work:
 
 ```bash
 python3 "$SKILL_DIR/scripts/scan_commits.py" --include-diffs
+python3 "$SKILL_DIR/scripts/scan_sessions.py"
 ```
 
-This scans all repos under `~/code` for commits by the current user today. It's fast — repos with no commits are skipped after a single `git log` check.
+The commit scanner finds git activity across all repos under `~/code`. The session scanner reads Claude Code's `~/.claude/projects/*/sessions-index.json` files for conversations with 5+ messages. Projects without a sessions-index are silently skipped.
 
-### 2. Categorize commits
+The session scanner groups results by repo name (derived from each session's `projectPath`). Each session entry includes `title` (first user prompt), `session_id`, `git_branch`, and `message_count`.
 
-Load `$SKILL_DIR/config.json`. For each repo with commits:
+### 2. Categorize activity
 
-- If the repo maps to a known category, assign those commits there.
-- For monorepo entries with `paths`, check which top-level dirs the commits touched (provided in the scan output as `top_level_dirs`) and match against the configured path globs.
+Load `$SKILL_DIR/config.json`. For each repo with commits **or** sessions:
+
+- If the repo maps to a known category, assign those commits and sessions there.
+- For monorepo entries with `paths`, check which top-level dirs the commits touched (provided in the scan output as `top_level_dirs`) and match against the configured path globs. Sessions with a `subpath` should be matched the same way.
 - If a repo or monorepo subpath is unknown, show the user the repo name, the top-level dirs touched, and a sample of commit messages. Ask: "How should I categorize work in [repo]/[subpath]? You can pick an existing category or create a new one, or skip it." Then ask which Obsidian note to link to — search the vault for notes with related names and suggest matches. The user may pick an existing note or name a new one (Obsidian handles dangling links gracefully). Save both the category name and the `note` value to config.json. STOP and wait for the user's response before proceeding.
 
 Commits that touch paths not matching any configured pattern within a monorepo should also be surfaced — they might indicate a new project the user wants to track.
 
 ### 3. Synthesize summaries
 
-For each category that has commits today, draft a narrative summary. The goal is to capture what *actually happened* — the kind of thing the user would write themselves if they had time.
+For each category that has commits or sessions today, draft a narrative summary. The goal is to capture what *actually happened* — the kind of thing the user would write themselves if they had time.
 
 **Analyzing commits:**
 - Read the diff stats and commit messages carefully. The diffs tell you what changed; the messages tell you what the author *thought* they were doing. Both matter.
 - Identify the real work vs. mechanical noise. Iterative rebuild commits ("build again?", "and again???", "this time for sure") are noise — they mean the author was debugging a build issue, not making 5 separate contributions. Collapse these into what they represent: "wrestled with the build" or just fold them into the broader narrative.
 - Look for the arc of the day. Did commits start with scaffolding and end with a working feature? Was it a debugging day? A refactoring day? Capture the shape, not the list.
 
+**Analyzing Claude Code sessions:**
+- Session titles are the user's first prompt — they give a quick sense of what the conversation was about. Sometimes the first prompt is a skill preamble or system text rather than a real user query; use judgment to look past noise.
+- Sessions often correlate with git activity. A session titled "Fix cache header middleware" probably produced some of the commits you're already summarizing. Don't double-count — weave them together. The session adds context about *how* the work happened (e.g., debugging with Claude, pair-programming a feature).
+- Sessions that don't correlate with commits are especially interesting — they might represent research, design discussions, debugging that didn't land yet, or learning.
+
 **Writing the summary:**
 - Be specific about what was accomplished. "Worked on caching" is bad. "Switched dist assets to content-hashed filenames and wired immutable cache headers into both the aiohttp and FastAPI servers" is good. The diff stats tell you exactly what files changed — use that to be precise.
 - 1-4 sentences per category. More is fine if the day was substantial.
 - Match the user's voice — look at existing daily note entries for tone. They tend toward casual, technical, and direct. They write for their future self, not an audience.
 - Don't include commit hashes, branch names, or raw commit messages.
+
+**Including Claude Code session links:**
+- After the narrative summary for a category, list notable sessions. Format each as:
+  ```
+  Session description — `claude -r SHORT_ID`
+  ```
+  where SHORT_ID is the first 8 characters of the session UUID. `claude -r` does fuzzy matching so the full ID isn't needed.
+- Only include sessions that are genuinely interesting — skip trivial ones (short troubleshooting, config checks). Use judgment: a 57-message session about game development is worth linking; a 5-message MCP config check probably isn't.
 
 Present each summary to the user for approval. They may want to expand, condense, reword, or add context that isn't in the commits. This is a conversation, not a report generator. STOP and wait for the user's response before proceeding to the next step.
 
@@ -109,6 +125,6 @@ Present the final note to the user before writing. STOP and wait for confirmatio
 - Never modify the Templates/ folder.
 - Quote all file paths — the vault path contains spaces and apostrophes.
 - The config file is the skill's memory. Update it whenever the user makes a categorization decision so they're never asked twice about the same repo/subpath.
-- If the scanner finds no commits, still run step 4 — the user may have had a non-coding day worth noting.
+- If the scanners find no commits and no sessions, still run step 4 — the user may have had a non-coding day worth noting.
 - Month folder names use zero-padded month number and full month name: `03-March`, `11-November`.
 - Day names in filenames are full names: `Monday`, `Tuesday`, etc.
