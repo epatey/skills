@@ -15,7 +15,7 @@ Interactive cleanup of the user's Obsidian vault. Scans for issues and walks thr
    python3 "$SKILL_DIR/scripts/scan_vault.py"
    ```
 
-   The vault path is auto-detected from Obsidian's config. Use `--checks empty duplicates misplaced catchall folders` to run specific checks.
+   The vault path is auto-detected from Obsidian's config. Use `--checks empty duplicates misplaced catchall folders daily` to run specific checks.
 
 2. **Present a summary** of findings (count per category).
 
@@ -25,6 +25,7 @@ Interactive cleanup of the user's Obsidian vault. Scans for issues and walks thr
    - **Duplicates** (same filename, different folders — backups excluded): Show both locations. Read both files to compare content. Offer to delete the redundant copy or merge content.
    - **Misplaced root notes**: Read the note content and suggest which vault folder it belongs in based on content/tags. Offer to move it. The existing vault folders are the valid destinations.
    - **Catch All triage**: For each note in Catch All/, read the full note content (not just the preview from the scan — the preview is only a summary). Using the content and tags, suggest a destination folder from `vault_folders` in the scan output. Offer to move it there. Allow the user to choose a different folder, create a new folder, or leave it in Catch All.
+   - **Misplaced in Daily**: Notes in the `Daily/` folder tree that aren't actual daily notes (i.e., don't match `YYYY-MM-DD-DayName.md`). These get created when the user types a `[[new note]]` link while editing a daily note — Obsidian creates the new file in the same folder. Read the note content and suggest a destination folder based on content/tags. Offer to move it.
    - **Folder structure**: Walk through each sub-category of issue:
      - *Empty folders*: Before offering to delete, check if the folder contains any non-.md files (images, PDFs, etc.). If it does, mention them. Offer to delete the folder.
      - *Small folders* (1-2 notes): Read the notes and suggest merging into a related folder based on content similarity and naming.

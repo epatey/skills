@@ -176,6 +176,37 @@ def get_vault_folders(vault_root: Path) -> list[str]:
     return sorted(folders)
 
 
+def scan_misplaced_in_daily(vault_root: Path) -> list[dict]:
+    """Find non-daily-note files that ended up in the Daily/ folder tree."""
+    daily_dir = vault_root / "Daily"
+    if not daily_dir.is_dir():
+        return []
+
+    daily_pattern = re.compile(r"^\d{4}-\d{2}-\d{2}(-\w+)?\.md$")
+    tag_pattern = re.compile(r"(?:^|\s)#([A-Za-z][\w/-]*)", re.MULTILINE)
+    issues = []
+
+    for md_file in sorted(daily_dir.rglob("*.md")):
+        if daily_pattern.match(md_file.name):
+            continue
+        rel = str(md_file.relative_to(vault_root))
+        try:
+            content = md_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            content = ""
+        preview = content.strip()[:200]
+        tags = sorted(set(tag_pattern.findall(content)))
+        issues.append({
+            "type": "misplaced_in_daily",
+            "path": str(md_file),
+            "relative_path": rel,
+            "filename": md_file.name,
+            "preview": preview,
+            "tags": tags,
+        })
+    return issues
+
+
 def scan_catch_all(vault_root: Path) -> list[dict]:
     """List notes in Catch All/ with preview and tags for triage."""
     catch_all = vault_root / "Catch All"
@@ -283,8 +314,8 @@ def main():
     parser.add_argument(
         "--checks",
         nargs="+",
-        choices=["empty", "duplicates", "misplaced", "catchall", "folders"],
-        default=["empty", "duplicates", "misplaced", "catchall", "folders"],
+        choices=["empty", "duplicates", "misplaced", "catchall", "folders", "daily"],
+        default=["empty", "duplicates", "misplaced", "catchall", "folders", "daily"],
         help="Which checks to run (default: all)",
     )
     args = parser.parse_args()
@@ -315,6 +346,9 @@ def main():
 
     if "folders" in args.checks:
         results["issues"]["folder_structure"] = scan_folder_structure(vault_root)
+
+    if "daily" in args.checks:
+        results["issues"]["misplaced_in_daily"] = scan_misplaced_in_daily(vault_root)
 
     # Summary
     summary = {}
