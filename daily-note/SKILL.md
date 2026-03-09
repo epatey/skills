@@ -23,15 +23,15 @@ The skill stores a persistent config at `$SKILL_DIR/config.json` that maps repos
 {
   "categories": {
     "Inspect AI": {
-      "repos": [{"repo": "inspect_ai"}],
+      "repos": [{ "repo": "inspect_ai" }],
       "note": "Inspect AI"
     },
     "Inspect Scout": {
-      "repos": [{"repo": "inspect_scout"}],
+      "repos": [{ "repo": "inspect_scout" }],
       "note": "Inspect Scout"
     },
     "Homesite": {
-      "repos": [{"repo": "mono", "paths": ["apps/homesite"]}],
+      "repos": [{ "repo": "mono", "paths": ["apps/homesite"] }],
       "note": "Homesite"
     }
   },
@@ -75,27 +75,31 @@ Commits that touch paths not matching any configured pattern within a monorepo s
 
 ### 3. Synthesize summaries
 
-For each category that has commits or sessions today, draft a narrative summary. The goal is to capture what *actually happened* — the kind of thing the user would write themselves if they had time.
+For each category that has commits or sessions today, draft a narrative summary. The goal is to capture what _actually happened_ — the kind of thing the user would write themselves if they had time.
 
 **Analyzing commits:**
-- Read the diff stats and commit messages carefully. The diffs tell you what changed; the messages tell you what the author *thought* they were doing. Both matter.
+
+- Read the diff stats and commit messages carefully. The diffs tell you what changed; the messages tell you what the author _thought_ they were doing. Both matter.
 - Identify the real work vs. mechanical noise. Iterative rebuild commits ("build again?", "and again???", "this time for sure") are noise — they mean the author was debugging a build issue, not making 5 separate contributions. Collapse these into what they represent: "wrestled with the build" or just fold them into the broader narrative.
 - Look for the arc of the day. Did commits start with scaffolding and end with a working feature? Was it a debugging day? A refactoring day? Capture the shape, not the list.
 
 **Analyzing Claude Code sessions:**
+
 - Session titles are the user's first prompt — they give a quick sense of what the conversation was about. Sometimes the first prompt is a skill preamble or system text rather than a real user query; use judgment to look past noise.
-- Sessions often correlate with git activity. A session titled "Fix cache header middleware" probably produced some of the commits you're already summarizing. Don't double-count — weave them together. The session adds context about *how* the work happened (e.g., debugging with Claude, pair-programming a feature).
+- Sessions often correlate with git activity. A session titled "Fix cache header middleware" probably produced some of the commits you're already summarizing. Don't double-count — weave them together. The session adds context about _how_ the work happened (e.g., debugging with Claude, pair-programming a feature).
 - Sessions that don't correlate with commits are especially interesting — they might represent research, design discussions, debugging that didn't land yet, or learning.
 
 **Writing the summary:**
+
 - Be specific about what was accomplished. "Worked on caching" is bad. "Switched dist assets to content-hashed filenames and wired immutable cache headers into both the aiohttp and FastAPI servers" is good. The diff stats tell you exactly what files changed — use that to be precise.
 - When a category has multiple disparate items (different branches, unrelated tasks), use bullet points rather than a paragraph. A single coherent arc can be a paragraph; a grab-bag of activities should be a bulleted list.
 - 1-4 sentences or bullets per category. More is fine if the day was substantial.
 - Match the user's voice — look at existing daily note entries for tone. They tend toward casual, technical, and direct. They write for their future self, not an audience.
 - Don't include commit hashes, branch names, or raw commit messages.
 
-**Including Claude Code sessions:**
-- Under each `## [[Project]]` section, add a `#### Claude Code` subheading for session links.
+**Including Coding Agent Sessions:**
+
+- Under each `## [[Project]]` section, add a `##### Coding Agent Sessions` subheading for session links.
 - List notable sessions as:
   ```
   Session description (N msgs) — `claude -r SHORT_ID`
