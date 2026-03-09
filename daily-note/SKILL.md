@@ -1,12 +1,17 @@
 ---
 name: daily-note
-description: Populate today's Obsidian daily note with a synthesized summary of the day's work. Scans git commits and Claude Code conversations, categorizes by project, and prompts for non-git noteworthy items.
+description: "Populate today's Obsidian daily note — supports morning mode (GitHub @mentions as TODO items for focus) and evening mode (synthesized summary of the day's work from git commits and Claude Code sessions). Use when user says good morning, daily note, end of day, or similar."
 disable-model-invocation: true
 ---
 
 # Daily Note
 
-End-of-day ritual that populates the user's Obsidian daily note with a synthesized summary of what they did. Git commits and Claude Code conversations are the primary data sources, but the note should also capture non-code noteworthy items.
+Two modes for maintaining the user's Obsidian daily note:
+
+- **Morning** — fetch GitHub @mentions and create today's focus TODOs
+- **Evening** — synthesize the day's work from git commits and Claude Code sessions
+
+Detect mode from the user's prompt. "Good morning", "morning", "start my day" → morning. "Daily note", "end of day", "what did I do" → evening. If ambiguous, ask.
 
 ## Vault Info
 
@@ -21,18 +26,22 @@ The skill stores a persistent config at `$SKILL_DIR/config.json` that maps repos
 
 ```json
 {
+  "github_username": "epatey",
   "categories": {
     "Inspect AI": {
       "repos": [{ "repo": "inspect_ai" }],
-      "note": "Inspect AI"
+      "note": "Inspect AI",
+      "tag": "inspect-ai"
     },
-    "Inspect Scout": {
-      "repos": [{ "repo": "inspect_scout" }],
-      "note": "Inspect Scout"
+    "Skills": {
+      "repos": [{ "repo": "skills" }],
+      "note": "Skills",
+      "tag": "skills"
     },
     "Homesite": {
       "repos": [{ "repo": "mono", "paths": ["apps/homesite"] }],
-      "note": "Homesite"
+      "note": "Homesite",
+      "tag": "homesite"
     }
   },
   "uncategorized_repos": []
@@ -42,13 +51,80 @@ The skill stores a persistent config at `$SKILL_DIR/config.json` that maps repos
 - `repos` entries can have an optional `paths` array for monorepo subpath matching (glob patterns against top-level dirs touched by commits)
 - A repo with no `paths` means all commits in that repo map to that category
 - `note` is the Obsidian note title to link to. The heading in the daily note becomes `## [[Note Title]]` — this creates Obsidian's bidirectional linking so the daily note shows up in the project note's backlinks.
+- `tag` is the Obsidian tag (without `#`) appended to TODO items from this category. When creating a new category, ask the user what tag to use.
+- `github_username` — auto-detected via `gh api user --jq '.login'` on first run. Confirm with the user before saving.
 - `uncategorized_repos` tracks repos the user has seen but chosen not to categorize yet
 
 If config.json doesn't exist yet, the skill will build it interactively during the first run.
 
-## Process
+---
 
-If the user says "dry run" (or similar), run steps 1-4 as normal but skip step 5 — show the final note preview but don't write it. This lets the user see exactly what would be produced without touching the vault. Also skip writing config.json changes in dry-run mode.
+## Morning Mode
+
+### 1. Ensure config
+
+Load `$SKILL_DIR/config.json`. If `github_username` is missing:
+
+1. Run `gh api user --jq '.login'` to detect it
+2. Show the detected username and ask the user to confirm before proceeding
+3. Save to config.json
+
+### 2. Scan GitHub mentions
+
+```bash
+python3 "$SKILL_DIR/scripts/scan_mentions.py" --username "$GITHUB_USERNAME"
+```
+
+If the user specifies a custom time range (e.g., "last 7 days", "since Monday"), pass `--since-date YYYY-MM-DD`:
+
+```bash
+python3 "$SKILL_DIR/scripts/scan_mentions.py" --username "$GITHUB_USERNAME" --since-date 2026-03-02
+```
+
+The scanner fetches GitHub notifications where the user is participating (mentions, review requests, assignments, team mentions) since the given date (defaults to yesterday). Each result includes: title, type (PR/Issue), reason, repo name, and HTML URL.
+
+### 3. Categorize mentions
+
+For each mention, match `repo_name` from the notification against `repos[].repo` in config categories.
+
+- Matched → group under that category, use its `tag`
+- Unmatched → group under "GitHub Mentions" (uncategorized), use `#github` as the tag. Ask the user if they want to add a category for the repo (same interactive flow as evening mode).
+
+### 4. Format as TODOs
+
+For each category with mentions, format as:
+
+```markdown
+## Morning Focus
+
+### [[Note Title]]
+- [ ] [PR/Issue title](url) — type (reason) #tag
+
+### GitHub Mentions
+- [ ] [PR/Issue title](url) — type (reason) #github
+```
+
+- `type` is "PR" or "Issue"
+- `reason` is human-readable: "mentioned", "review requested", "assigned", "team mentioned"
+- Each TODO line ends with the category's `#tag`
+
+If there are no mentions, still create the daily note with a `## Morning Focus` section containing "No new mentions — clear morning!" or similar.
+
+### 5. Write to daily note
+
+Determine today's note path: `Daily/YYYY/MM-MonthName/YYYY-MM-DD-DayName.md`
+
+- If the file doesn't exist, create it with `#daily` as the last line
+- Insert morning focus section after any existing content but before `#daily`
+- If a `## Morning Focus` section already exists, don't duplicate — warn the user
+
+Present the final note to the user before writing. STOP and wait for confirmation before saving.
+
+---
+
+## Evening Mode
+
+If the user says "dry run" (or similar), run steps 1-4 as normal but skip step 5 — show the final note preview but don't write it. Also skip writing config.json changes in dry-run mode.
 
 ### 1. Scan for activity
 
@@ -69,7 +145,7 @@ Load `$SKILL_DIR/config.json`. For each repo with commits **or** sessions:
 
 - If the repo maps to a known category, assign those commits and sessions there.
 - For monorepo entries with `paths`, check which top-level dirs the commits touched (provided in the scan output as `top_level_dirs`) and match against the configured path globs. Sessions with a `subpath` should be matched the same way.
-- If a repo or monorepo subpath is unknown, show the user the repo name, the top-level dirs touched, and a sample of commit messages. Ask: "How should I categorize work in [repo]/[subpath]? You can pick an existing category or create a new one, or skip it." Then ask which Obsidian note to link to — search the vault for notes with related names and suggest matches. The user may pick an existing note or name a new one (Obsidian handles dangling links gracefully). Save both the category name and the `note` value to config.json. STOP and wait for the user's response before proceeding.
+- If a repo or monorepo subpath is unknown, show the user the repo name, the top-level dirs touched, and a sample of commit messages. Ask: "How should I categorize work in [repo]/[subpath]? You can pick an existing category or create a new one, or skip it." Then ask which Obsidian note to link to — search the vault for notes with related names and suggest matches. The user may pick an existing note or name a new one (Obsidian handles dangling links gracefully). Also ask what tag to use. Save the category name, `note`, and `tag` values to config.json. STOP and wait for the user's response before proceeding.
 
 Commits that touch paths not matching any configured pattern within a monorepo should also be surfaced — they might indicate a new project the user wants to track.
 
@@ -126,6 +202,8 @@ Determine today's note path: `Daily/YYYY/MM-MonthName/YYYY-MM-DD-DayName.md`
 - Keep `#daily` as the very last line
 
 Present the final note to the user before writing. STOP and wait for confirmation before saving.
+
+---
 
 ## Important
 
