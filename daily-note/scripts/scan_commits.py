@@ -208,7 +208,10 @@ def main():
         sys.exit(1)
 
     scan_date = date.fromisoformat(args.date)
-    next_day = str(scan_date + timedelta(days=1))
+    # Git interprets bare dates (YYYY-MM-DD) as "current time on that date",
+    # not midnight. Append T00:00:00 so --since covers the full day.
+    since = f"{scan_date}T00:00:00"
+    until = f"{scan_date + timedelta(days=1)}T00:00:00"
 
     # Collect all (name, path) pairs: top-level repos + their submodules
     scan_targets: list[tuple[str, Path]] = [(r.name, r) for r in repos]
@@ -221,7 +224,7 @@ def main():
     results = []
 
     for repo_name, repo_path in scan_targets:
-        commits = get_commits(repo_path, args.date, next_day, author_email)
+        commits = get_commits(repo_path, since, until, author_email)
         if not commits:
             continue
 

@@ -92,31 +92,28 @@ For each mention, match `repo_name` from the notification against `repos[].repo`
 
 ### 4. Format as TODOs
 
-For each category with mentions, format as:
+All TODOs go in a single `## TODOs` section at the top of the daily note — never spread across project headings. The `#tag` on each line provides the project association.
 
 ```markdown
-## Morning Focus
-
-### [[Note Title]]
+## TODOs
 - [ ] [PR/Issue title](url) — type (reason) #tag
-
-### GitHub Mentions
-- [ ] [PR/Issue title](url) — type (reason) #github
+- [ ] [PR/Issue title](url) — type (reason) #tag
 ```
 
 - `type` is "PR" or "Issue"
 - `reason` is human-readable: "mentioned", "review requested", "assigned", "team mentioned"
 - Each TODO line ends with the category's `#tag`
 
-If there are no mentions, still create the daily note with a `## Morning Focus` section containing "No new mentions — clear morning!" or similar.
+If there are no mentions, the note can just have `#daily` — no need for a placeholder section.
 
 ### 5. Write to daily note
 
 Determine today's note path: `Daily/YYYY/MM-MonthName/YYYY-MM-DD-DayName.md`
 
 - If the file doesn't exist, create it with `#daily` as the last line
-- Insert morning focus section after any existing content but before `#daily`
-- If a `## Morning Focus` section already exists, don't duplicate — warn the user
+- If a `## TODOs` section already exists, append new TODOs into it rather than creating a duplicate
+- `## TODOs` is always the first section in the note
+- Insert other sections after TODOs but before `#daily`
 
 Present the final note to the user before writing. STOP and wait for confirmation before saving.
 
@@ -196,9 +193,9 @@ Determine today's note path: `Daily/YYYY/MM-MonthName/YYYY-MM-DD-DayName.md`
 
 - If the file doesn't exist, create it
 - Read existing content
-- Append new sections after existing content but before the `#daily` tag
-- Each category becomes a section. Use `## [[Note Title]]` headings using the `note` value from config — this creates Obsidian backlinks from the daily note to the project note.
-- If there's already a section with that heading, append to it rather than creating a duplicate
+- **TODOs go in `## TODOs`** at the top of the note — never in project sections. If a `## TODOs` section already exists, append new items there.
+- **Narrative and sessions go in `## [[Note Title]]` sections.** If a project section already exists, merge into it rather than creating a duplicate heading.
+- New project categories get new `## [[Note Title]]` sections after TODOs but before `#daily`
 - Keep `#daily` as the very last line
 
 Present the final note to the user before writing. STOP and wait for confirmation before saving.

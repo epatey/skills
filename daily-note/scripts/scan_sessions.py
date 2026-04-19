@@ -14,7 +14,10 @@ _TAG_RE = re.compile(r"<[^>]+>.*?</[^>]+>", re.DOTALL)
 
 def _extract_user_text(obj: dict) -> str:
     """Extract meaningful user text from a message, skipping IDE/system tags."""
-    content = obj.get("message", {}).get("content", [])
+    content = obj.get("message", {}).get("content", "")
+    if isinstance(content, str):
+        text = _TAG_RE.sub("", content).strip()
+        return text
     for c in content:
         if not isinstance(c, dict) or c.get("type") != "text":
             continue
